@@ -40,11 +40,13 @@ import {
   buildIntrospectionWarnings,
   filterSchemaByDataTables,
   getMigrationConfigs,
+  isMigrationSkipped,
   resolveDisableForeignKeys,
   resolveDisableTableExistsCheck,
   resolveMigrationBackup,
   resolveExportOnlyInDataTables,
   resolveMigrationConnectionName,
+  resolveMigrationConnectionSkipReason,
   resolveMigrationOutputDir,
   resolveShouldRunMigrationTests,
 } from './helpers';
@@ -117,6 +119,9 @@ const handleCliError = (error: unknown) => {
         break;
       case 'CONNECTION_CONFIG_NOT_FOUND':
         text = messages.cli.connectionConfigNotFound(error.details || '?');
+        break;
+      case 'CONNECTION_SKIPPED':
+        text = messages.cli.connectionSkipped(error.details || '?');
         break;
       default:
         text = error.message;
@@ -396,13 +401,21 @@ addConnectionOptions(migrateCommand)
     const migrationConfigs = getMigrationConfigs(appConfig);
 
     for (const [index, migrationConfig] of migrationConfigs.entries()) {
-      const backupEnabled = resolveMigrationBackup(options.backup, migrationConfig);
-      const shouldRunTests = resolveShouldRunMigrationTests(options.test, backupEnabled);
       const connectionName = resolveMigrationConnectionName(options.conn, migrationConfig);
       const itemLabel =
         migrationConfigs.length > 1
           ? `migration item ${index + 1}/${migrationConfigs.length}`
           : 'migration';
+
+      if (isMigrationSkipped(migrationConfig)) {
+        console.warn(
+          messages.cli.migrationSkippedByConfig(index + 1, migrationConfigs.length, connectionName),
+        );
+        continue;
+      }
+
+      const backupEnabled = resolveMigrationBackup(options.backup, migrationConfig);
+      const shouldRunTests = resolveShouldRunMigrationTests(options.test, backupEnabled);
 
       let connector: IDatabaseConnector | null = null;
       let outputDir: string | undefined;
@@ -413,7 +426,7 @@ addConnectionOptions(migrateCommand)
           ...(connectionName ? { conn: connectionName } : {}),
         };
         const config = await getConnectionConfig(connectionOptions);
-        console.log(messages.cli.connecting(config.type));
+        console.log(messages.cli.connectingMigrationItem(config.type, itemLabel, connectionName));
 
         connector = ConnectionFactory.create(config);
         await connector.connect();
@@ -538,13 +551,13 @@ addConnectionOptions(migrateCommand)
           console.log(`Successfully generated ${files.length} seed files in ${outputDir}`);
         }
       } catch (error) {
-        const shouldSkipMissingConnection =
-          error instanceof DbUtilityError &&
-          error.code === 'CONNECTION_CONFIG_NOT_FOUND' &&
-          options.conn === undefined &&
-          migrationConfig.connectionName !== undefined;
+        const connectionSkipReason = resolveMigrationConnectionSkipReason(
+          error,
+          options.conn,
+          migrationConfig,
+        );
 
-        if (shouldSkipMissingConnection) {
+        if (connectionSkipReason === 'not-found') {
           console.warn(
             messages.cli.migrationSkippedConnectionNotFound(
               migrationConfig.connectionName as string,
@@ -554,6 +567,17 @@ addConnectionOptions(migrateCommand)
           continue;
         }
 
+        if (connectionSkipReason === 'skipped') {
+          console.warn(
+            messages.cli.migrationSkippedConnectionDisabled(
+              migrationConfig.connectionName as string,
+              index + 1,
+            ),
+          );
+          continue;
+        }
+
+        console.error(messages.cli.migrationItemFailed(itemLabel, connectionName));
         handleCliError(error);
       } finally {
         if (connector) {

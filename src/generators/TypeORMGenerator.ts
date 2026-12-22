@@ -14,6 +14,12 @@ import {
 } from '../utils/ColumnTypeUtils';
 import { filterAutoIncrementColumns } from '../utils/DataUtils';
 import { classifyDatabaseDefault } from '../utils/DefaultValueUtils';
+import {
+  createIdentifierMap,
+  formatBracketedIdentifier,
+  formatStringLiteral,
+  formatStringLiteralList,
+} from '../utils/IdentifierUtils';
 import { getGeneratableIndexes, getGeneratableIndexesDetailed } from '../utils/IndexUtils';
 import {
   formatMssqlQualifiedTableName,
@@ -40,22 +46,27 @@ export class TypeORMGenerator
     for (const table of schema.tables) {
       const className = this.formatModelName(getQualifiedTableName(table));
       const indexes = getGeneratableIndexes(table.indexes);
+      const propertyNames = createIdentifierMap(table.columns.map((c) => c.name));
       const entitySchema =
-        table.schemaName && table.schemaName !== 'dbo' ? `, schema: '${table.schemaName}'` : '';
+        table.schemaName && table.schemaName !== 'dbo'
+          ? `, schema: ${formatStringLiteral(table.schemaName)}`
+          : '';
       const content = `import { Entity, PrimaryColumn, Column, Index } from 'typeorm';
 
-@Entity({ name: '${table.name}'${entitySchema} })
+@Entity({ name: ${formatStringLiteral(table.name)}${entitySchema} })
 ${indexes
   .filter((idx) => !idx.isPrimary) // Primary keys are handled by @PrimaryColumn
   .map(
     (idx) =>
-      `@Index('${idx.name}', ['${idx.columns.join("', '")}']${
-        idx.isUnique ? ', { unique: true }' : ''
-      })`,
+      `@Index(${formatStringLiteral(idx.name)}, [${idx.columns
+        .map((c) => formatStringLiteral(propertyNames.get(c) ?? c))
+        .join(', ')}]${idx.isUnique ? ', { unique: true }' : ''})`,
   )
   .join('\n')}
 export class ${className} {
-${table.columns.map((c) => this.generateColumnDefinition(c)).join('\n')}
+${table.columns
+  .map((c) => this.generateColumnDefinition(c, propertyNames.get(c.name) ?? c.name))
+  .join('\n')}
 }
 `;
       files.push({
@@ -142,8 +153,8 @@ export class ${migrationName} implements MigrationInterface {
     ${tableExistsCheckPart}
 
     await queryRunner.createTable(new Table({
-      ${table.schemaName ? `schema: '${table.schemaName}',` : ''}
-      name: '${table.name}',
+      ${table.schemaName ? `schema: ${formatStringLiteral(table.schemaName)},` : ''}
+      name: ${formatStringLiteral(table.name)},
       columns: [
 ${table.columns.map((c) => this.generateMigrationColumn(c)).join(',\n')}
       ],
@@ -166,7 +177,9 @@ ${databaseType === 'mssql' ? this.generateMssqlExtendedProperties(table) : ''}
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.dropTable('${this.getTypeOrmTableReference(table.name, table.schemaName)}');
+    await queryRunner.dropTable(${formatStringLiteral(
+      this.getTypeOrmTableReference(table.name, table.schemaName),
+    )});
   }
 }
 `;
@@ -255,14 +268,20 @@ export class ${migrationName} implements MigrationInterface {
     try {
 ${table.foreignKeys
   .map(
-    (fk) => `      await queryRunner.createForeignKey('${tableReference}', new TableForeignKey({
-        name: '${fk.name}',
-        columnNames: ['${fk.columns.join("', '")}'],
-        referencedTableName: '${fk.referencedTable}',
-        ${fk.referencedTableSchemaName ? `referencedSchema: '${fk.referencedTableSchemaName}',` : ''}
-        referencedColumnNames: ['${fk.referencedColumns.join("', '")}'],
-        onDelete: '${fk.deleteRule || 'NO ACTION'}',
-        onUpdate: '${fk.updateRule || 'NO ACTION'}',
+    (fk) => `      await queryRunner.createForeignKey(${formatStringLiteral(
+      tableReference,
+    )}, new TableForeignKey({
+        name: ${formatStringLiteral(fk.name)},
+        columnNames: ${formatStringLiteralList(fk.columns, ', ')},
+        referencedTableName: ${formatStringLiteral(fk.referencedTable)},
+        ${
+          fk.referencedTableSchemaName
+            ? `referencedSchema: ${formatStringLiteral(fk.referencedTableSchemaName)},`
+            : ''
+        }
+        referencedColumnNames: ${formatStringLiteralList(fk.referencedColumns, ', ')},
+        onDelete: ${formatStringLiteral(fk.deleteRule || 'NO ACTION')},
+        onUpdate: ${formatStringLiteral(fk.updateRule || 'NO ACTION')},
       }));`,
   )
   .join('\n')}
@@ -274,7 +293,12 @@ ${table.foreignKeys
   public async down(queryRunner: QueryRunner): Promise<void> {
     try {
 ${table.foreignKeys
-  .map((fk) => `      await queryRunner.dropForeignKey('${tableReference}', '${fk.name}');`)
+  .map(
+    (fk) =>
+      `      await queryRunner.dropForeignKey(${formatStringLiteral(
+        tableReference,
+      )}, ${formatStringLiteral(fk.name)});`,
+  )
   .join('\n')}
     } catch (error) {
       console.warn('Skipping FK removal for table ${table.name} due to error:', error.message);
@@ -368,18 +392,22 @@ export class ${migrationName} implements MigrationInterface {
 
     if (filterDefinition && databaseType === 'mssql') {
       const qualifiedTableName = formatMssqlQualifiedTableName(table);
-      const columnsList = index.columns.map((c) => `[${c}]`).join(', ');
+      const columnsList = index.columns.map((c) => formatBracketedIdentifier(c)).join(', ');
       const uniqueKeyword = index.isUnique ? 'UNIQUE ' : '';
       const safeForTemplate = filterDefinition
         .replaceAll('\\', '\\\\')
         .replaceAll('`', '\\`')
         .replaceAll('${', '\\${');
-      return `    await queryRunner.query(\`CREATE ${uniqueKeyword}INDEX [${index.name}] ON ${qualifiedTableName} (${columnsList}) WHERE ${safeForTemplate}\`);`;
+      return `    await queryRunner.query(\`CREATE ${uniqueKeyword}INDEX ${formatBracketedIdentifier(
+        index.name,
+      )} ON ${qualifiedTableName} (${columnsList}) WHERE ${safeForTemplate}\`);`;
     }
 
-    return `    await queryRunner.createIndex('${tableReference}', new TableIndex({
-      name: '${index.name}',
-      columnNames: ['${index.columns.join("', '")}'],
+    return `    await queryRunner.createIndex(${formatStringLiteral(
+      tableReference,
+    )}, new TableIndex({
+      name: ${formatStringLiteral(index.name)},
+      columnNames: ${formatStringLiteralList(index.columns, ', ')},
       isUnique: ${index.isUnique}
     }));`;
   }
@@ -520,11 +548,15 @@ export class ${migrationName} implements MigrationInterface {
     return { type, tsType };
   }
 
-  private generateColumnDefinition(col: ColumnMetadata): string {
+  private generateColumnDefinition(col: ColumnMetadata, propertyName?: string): string {
     const mappedType = this.mapType(col);
     const decorator = col.isPrimaryKey ? '@PrimaryColumn' : '@Column';
+    const resolvedPropertyName = propertyName ?? col.name;
 
     const options: string[] = [];
+    if (resolvedPropertyName !== col.name) {
+      options.push(`name: ${formatStringLiteral(col.name)}`);
+    }
     options.push(`type: '${mappedType.type}'`);
     if (mappedType.length) options.push(`length: '${mappedType.length}'`);
     if (col.isNullable) options.push('nullable: true');
@@ -537,14 +569,14 @@ export class ${migrationName} implements MigrationInterface {
     }
 
     return `  ${decorator}({ ${options.join(', ')} })
-  ${col.name}${col.isNullable ? '?' : ''}: ${mappedType.tsType};`;
+  ${resolvedPropertyName}${col.isNullable ? '?' : ''}: ${mappedType.tsType};`;
   }
 
   private generateMigrationColumn(col: ColumnMetadata): string {
     const mappedType = this.mapType(col);
     const parts = [
-      `      name: '${col.name}'`,
-      `      type: '${this.getMigrationType(col, mappedType.type)}'`,
+      `      name: ${formatStringLiteral(col.name)}`,
+      `      type: ${formatStringLiteral(this.getMigrationType(col, mappedType.type))}`,
     ];
 
     if (col.isPrimaryKey) parts.push('      isPrimary: true');
@@ -552,7 +584,7 @@ export class ${migrationName} implements MigrationInterface {
       parts.push('      isGenerated: true', "      generationStrategy: 'increment'");
     if (col.isNullable) parts.push('      isNullable: true');
     if (col.isUnique) parts.push('      isUnique: true');
-    if (mappedType.length) parts.push(`      length: '${mappedType.length}'`);
+    if (mappedType.length) parts.push(`      length: ${formatStringLiteral(mappedType.length)}`);
     if (col.hasDefault && col.defaultValue !== null && col.defaultValue !== undefined) {
       const defaultValue = this.formatTypeOrmDefaultValue(col);
       if (defaultValue !== null) {

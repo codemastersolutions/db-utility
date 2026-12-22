@@ -142,6 +142,9 @@ export class ConfigLoader {
     if (!this.isRecord(selected)) {
       throw new DbUtilityError('CONNECTION_CONFIG_NOT_FOUND', connectionName);
     }
+    if (selected.skip === true) {
+      throw new DbUtilityError('CONNECTION_SKIPPED', connectionName);
+    }
     return this.toDatabaseConfigPartial(selected);
   }
 

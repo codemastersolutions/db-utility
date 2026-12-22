@@ -218,6 +218,51 @@ describe('ConfigLoader', () => {
     );
   });
 
+  it('deve lançar erro se a conexão especificada estiver ignorada com skip', async () => {
+    const fileConfig = {
+      connections: {
+        dev: {
+          type: 'postgres',
+          host: 'dev-host',
+        },
+        old: {
+          type: 'postgres',
+          host: 'old-host',
+          skip: true,
+        },
+      },
+    };
+
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(JSON.stringify(fileConfig));
+
+    await expect(ConfigLoader.load('config.json', undefined, 'old')).rejects.toThrow(
+      new DbUtilityError('CONNECTION_SKIPPED', 'old'),
+    );
+  });
+
+  it('deve carregar a conexão normalmente quando skip for false', async () => {
+    const fileConfig = {
+      connections: {
+        dev: {
+          type: 'postgres',
+          host: 'dev-host',
+          skip: false,
+        },
+      },
+    };
+
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(JSON.stringify(fileConfig));
+
+    const config = await ConfigLoader.load('config.json', undefined, 'dev');
+
+    expect(config).toMatchObject({
+      type: 'postgres',
+      host: 'dev-host',
+    });
+  });
+
   describe('crypted connection fields', () => {
     const ENCRYPTION_KEY = 'unit-test-encryption-key-123';
     const encrypt = (value: string) => CryptoService.encrypt(value, { key: ENCRYPTION_KEY });

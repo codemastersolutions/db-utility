@@ -121,6 +121,7 @@ The `introspection.outputDir` and `migrations.outputDir` fields accept both rela
     "disableForeignKeys": false,
     "disableTableExistsCheck": false,
     "exportOnlyInDataTables": false,
+    "skip": false,
     "testDatabase": "2019"
   },
   "connection": {
@@ -143,7 +144,8 @@ The `introspection.outputDir` and `migrations.outputDir` fields accept both rela
       "password": "password",
       "database": "dev_db",
       "connectTimeoutMs": 15000,
-      "encrypted": false
+      "encrypted": false,
+      "skip": false
     },
     "production": {
       "type": "postgres",
@@ -208,6 +210,8 @@ The `migrations` property accepts either a single object or an array of objects.
 
 You can also define `connectionName` on each migration item to use a specific connection from the `connections` object. When `connectionName` is omitted, the migration uses the default connection from `connection`. If the provided name does not exist in `connections`, that migration item is skipped and a warning is shown to the user.
 
+Set `skip` to `true` on a migration item to ignore it completely. The ignored item does not open a connection, does not introspect the database, does not generate files and does not run tests. A warning with the position of the ignored item is printed during the execution. This is useful to temporarily disable a tenant or a connection without removing it from the configuration file.
+
 ```json
 {
   "target": "sequelize",
@@ -259,6 +263,27 @@ You can also define `connectionName` on each migration item to use a specific co
       "database": "tenant_b_db"
     }
   }
+}
+```
+
+### Skipping Migration Items
+
+`skip` is read only from the configuration file (there is no environment variable counterpart) and the default value is `false`.
+
+```json
+{
+  "target": "sequelize",
+  "migrations": [
+    {
+      "outputDir": "exports/migrations/tenant-a",
+      "connectionName": "tenantA"
+    },
+    {
+      "outputDir": "exports/migrations/tenant-b",
+      "connectionName": "tenantB",
+      "skip": true
+    }
+  ]
 }
 ```
 
@@ -449,6 +474,34 @@ Example:
 
 ```bash
 dbutility connect --conn development
+```
+
+### Skipping Connections
+
+Set `skip` to `true` on a named connection inside `connections` to ignore it. A skipped connection cannot be used: requesting it explicitly with `--conn <name>` fails with an error, and any migration item that references it through `connectionName` is skipped with a warning. The default value is `false`.
+
+```json
+{
+  "connections": {
+    "tenantA": {
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "username": "tenant_a_user",
+      "password": "secret",
+      "database": "tenant_a_db"
+    },
+    "tenantB": {
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "username": "tenant_b_user",
+      "password": "secret",
+      "database": "tenant_b_db",
+      "skip": true
+    }
+  }
+}
 ```
 
 ### Configuration Priority

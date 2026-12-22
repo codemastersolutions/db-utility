@@ -33,6 +33,7 @@ describe('AppConfigLoader', () => {
     expect(migrationConfig.disableForeignKeys).toBe(false);
     expect(migrationConfig.disableTableExistsCheck).toBe(false);
     expect(migrationConfig.exportOnlyInDataTables).toBe(false);
+    expect(migrationConfig.skip).toBe(false);
     expect(migrationConfig.testDatabase).toBeUndefined();
   });
 
@@ -182,5 +183,56 @@ describe('AppConfigLoader', () => {
       fileNamePattern: 'prefix-timestamp',
       backup: true,
     });
+  });
+
+  it('deve carregar a opção skip por item de migration', () => {
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(
+      JSON.stringify({
+        migrations: [
+          {
+            outputDir: 'migrations/a',
+            connectionName: 'first-db',
+            skip: true,
+          },
+          {
+            outputDir: 'migrations/b',
+            connectionName: 'second-db',
+          },
+        ],
+      }),
+    );
+
+    const config = AppConfigLoader.load('dbutility.config.json');
+    const migrations = getMigrationConfigEntries(config.migrations);
+
+    expect(migrations[0].skip).toBe(true);
+    expect(migrations[1].skip).toBe(false);
+  });
+
+  it('deve usar o primeiro item de migration não ignorado como configuração primária', () => {
+    vi.spyOn(fs, 'existsSync').mockReturnValue(true);
+    vi.spyOn(fs, 'readFileSync').mockReturnValue(
+      JSON.stringify({
+        migrations: [
+          {
+            outputDir: 'migrations/a',
+            connectionName: 'first-db',
+            skip: true,
+          },
+          {
+            outputDir: 'migrations/b',
+            connectionName: 'second-db',
+            testDatabase: '2019',
+          },
+        ],
+      }),
+    );
+
+    const config = AppConfigLoader.load('dbutility.config.json');
+    const primary = getPrimaryMigrationConfig(config.migrations);
+
+    expect(primary.outputDir).toBe('migrations/b');
+    expect(primary.testDatabase).toBe('2019');
   });
 });

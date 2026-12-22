@@ -23,6 +23,7 @@ interface InitialFileConfig {
         exportOnlyInDataTables?: boolean;
         testDatabase?: string | { registry?: string; image: string };
         connectionName?: string;
+        skip?: boolean;
       }
     | Array<{
         outputDir: string;
@@ -32,9 +33,10 @@ interface InitialFileConfig {
         exportOnlyInDataTables?: boolean;
         testDatabase?: string | { registry?: string; image: string };
         connectionName?: string;
+        skip?: boolean;
       }>;
   connection?: Partial<DatabaseConfig>;
-  connections?: Record<string, Partial<DatabaseConfig>>;
+  connections?: Record<string, Partial<DatabaseConfig> & { skip?: boolean }>;
 }
 
 const defaultConfig: InitialFileConfig = {

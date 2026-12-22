@@ -4,15 +4,18 @@ import {
   buildIntrospectionWarnings,
   filterSchemaByDataTables,
   getMigrationConfigs,
+  isMigrationSkipped,
   resolveDisableForeignKeys,
   resolveDisableTableExistsCheck,
   resolveExportOnlyInDataTables,
   resolveMigrationBackup,
   resolveMigrationConnectionName,
+  resolveMigrationConnectionSkipReason,
   resolveMigrationOutputDir,
   resolveShouldRunMigrationTests,
 } from '../../../src/cli/helpers';
 import { AppConfig, MigrationConfig } from '../../../src/config/AppConfig';
+import { DbUtilityError } from '../../../src/errors/DbUtilityError';
 import { DatabaseSchema } from '../../../src/types/introspection';
 
 describe('CLI Helpers - resolveMigrationOutputDir', () => {
@@ -387,6 +390,73 @@ describe('CLI Helpers - resolveMigrationConnectionName', () => {
     };
 
     expect(resolveMigrationConnectionName(undefined, migrationConfig)).toBe('file-connection');
+  });
+});
+
+describe('CLI Helpers - isMigrationSkipped', () => {
+  it('deve retornar true quando skip estiver habilitado no item de migration', () => {
+    const migrationConfig: MigrationConfig = {
+      outputDir: 'migrations',
+      fileNamePattern: 'timestamp-prefix',
+      skip: true,
+    };
+
+    expect(isMigrationSkipped(migrationConfig)).toBe(true);
+  });
+
+  it('deve retornar false quando skip não estiver definido ou for false', () => {
+    const withoutSkip: MigrationConfig = {
+      outputDir: 'migrations',
+      fileNamePattern: 'timestamp-prefix',
+    };
+
+    expect(isMigrationSkipped(withoutSkip)).toBe(false);
+    expect(isMigrationSkipped({ ...withoutSkip, skip: false })).toBe(false);
+  });
+});
+
+describe('CLI Helpers - resolveMigrationConnectionSkipReason', () => {
+  const migrationConfig: MigrationConfig = {
+    outputDir: 'migrations',
+    fileNamePattern: 'timestamp-prefix',
+    connectionName: 'tenantA',
+  };
+
+  it('deve retornar not-found quando a conexão não existir no arquivo de configuração', () => {
+    const error = new DbUtilityError('CONNECTION_CONFIG_NOT_FOUND', 'tenantA');
+
+    expect(resolveMigrationConnectionSkipReason(error, undefined, migrationConfig)).toBe(
+      'not-found',
+    );
+  });
+
+  it('deve retornar skipped quando a conexão estiver ignorada com skip', () => {
+    const error = new DbUtilityError('CONNECTION_SKIPPED', 'tenantA');
+
+    expect(resolveMigrationConnectionSkipReason(error, undefined, migrationConfig)).toBe('skipped');
+  });
+
+  it('não deve pular o item quando a conexão foi informada via CLI', () => {
+    const error = new DbUtilityError('CONNECTION_SKIPPED', 'tenantA');
+
+    expect(resolveMigrationConnectionSkipReason(error, 'tenantA', migrationConfig)).toBeUndefined();
+  });
+
+  it('não deve pular o item quando ele não declara connectionName', () => {
+    const error = new DbUtilityError('CONNECTION_SKIPPED', 'tenantA');
+
+    expect(
+      resolveMigrationConnectionSkipReason(error, undefined, {
+        outputDir: 'migrations',
+        fileNamePattern: 'timestamp-prefix',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('não deve pular o item para erros de outro tipo', () => {
+    const error = new DbUtilityError('CONNECTION_FAILED');
+
+    expect(resolveMigrationConnectionSkipReason(error, undefined, migrationConfig)).toBeUndefined();
   });
 });
 

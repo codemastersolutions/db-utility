@@ -1,6 +1,7 @@
 import { ColumnMetadata, DatabaseSchema } from '../types/introspection';
 import { getEffectiveDataType, inferEffectiveDefaultLogicalType } from '../utils/ColumnTypeUtils';
 import { classifyDatabaseDefault } from '../utils/DefaultValueUtils';
+import { formatObjectKey, formatStringLiteral } from '../utils/IdentifierUtils';
 import { getGeneratableIndexes } from '../utils/IndexUtils';
 import { GeneratedFile, SchemaGenerator } from './GeneratorTypes';
 
@@ -14,7 +15,7 @@ export class MongooseGenerator implements SchemaGenerator {
       const content = `import { Schema, model, Document } from 'mongoose';
 
 export interface I${className} extends Document {
-${table.columns.map((c) => `  ${c.name}: ${this.getTsType(c)};`).join('\n')}
+${table.columns.map((c) => `  ${formatObjectKey(c.name)}: ${this.getTsType(c)};`).join('\n')}
 }
 
 const ${className}Schema = new Schema<I${className}>({
@@ -29,8 +30,8 @@ ${indexes
   .map(
     (idx) =>
       `${className}Schema.index({ ${idx.columns
-        .map((c) => `${c}: 1`)
-        .join(', ')} }, { name: '${idx.name}', unique: ${idx.isUnique} });`,
+        .map((c) => `${formatObjectKey(c)}: 1`)
+        .join(', ')} }, { name: ${formatStringLiteral(idx.name)}, unique: ${idx.isUnique} });`,
   )
   .join('\n')}
 
@@ -75,7 +76,7 @@ export const ${className} = model<I${className}>('${className}', ${className}Sch
       }
     }
 
-    return `  ${col.name}: {\n${parts.join(',\n')}\n  }`;
+    return `  ${formatObjectKey(col.name)}: {\n${parts.join(',\n')}\n  }`;
   }
 
   private getMongooseType(col: ColumnMetadata): string {

@@ -1,6 +1,7 @@
 import { ColumnMetadata, DatabaseSchema } from '../types/introspection';
 import { getEffectiveDataType, inferEffectiveDefaultLogicalType } from '../utils/ColumnTypeUtils';
 import { classifyDatabaseDefault } from '../utils/DefaultValueUtils';
+import { createIdentifierMap, formatDoubleQuotedLiteral } from '../utils/IdentifierUtils';
 import { getGeneratableIndexes } from '../utils/IndexUtils';
 import { GeneratedFile, SchemaGenerator } from './GeneratorTypes';
 
@@ -21,12 +22,19 @@ export class PrismaGenerator implements SchemaGenerator {
 
     for (const table of schema.tables) {
       const indexes = getGeneratableIndexes(table.indexes);
+      const fieldNames = createIdentifierMap(
+        table.columns.map((c) => c.name),
+        'prisma',
+      );
       lines.push(`model ${this.formatModelName(table.name)} {`);
 
       for (const col of table.columns) {
         const type = this.mapType(col);
         const modifiers = this.getModifiers(col);
-        lines.push(`  ${col.name} ${type}${modifiers}`);
+        const fieldName = fieldNames.get(col.name) ?? col.name;
+        const mapModifier =
+          fieldName !== col.name ? ` @map(${formatDoubleQuotedLiteral(col.name)})` : '';
+        lines.push(`  ${fieldName} ${type}${modifiers}${mapModifier}`);
       }
 
       // Add relations if any (simplification: just basic field mapping)
@@ -35,18 +43,18 @@ export class PrismaGenerator implements SchemaGenerator {
 
       // Add indexes and constraints with names
       for (const idx of indexes) {
-        const cols = idx.columns.join(', ');
+        const cols = idx.columns.map((c) => fieldNames.get(c) ?? c).join(', ');
         if (idx.isPrimary) {
-          lines.push(`  @@id([${cols}], map: "${idx.name}")`);
+          lines.push(`  @@id([${cols}], map: ${formatDoubleQuotedLiteral(idx.name)})`);
         } else if (idx.isUnique) {
-          lines.push(`  @@unique([${cols}], map: "${idx.name}")`);
+          lines.push(`  @@unique([${cols}], map: ${formatDoubleQuotedLiteral(idx.name)})`);
         } else {
-          lines.push(`  @@index([${cols}], map: "${idx.name}")`);
+          lines.push(`  @@index([${cols}], map: ${formatDoubleQuotedLiteral(idx.name)})`);
         }
       }
 
       lines.push('');
-      lines.push(`  @@map("${table.name}")`);
+      lines.push(`  @@map(${formatDoubleQuotedLiteral(table.name)})`);
       lines.push('}');
       lines.push('');
     }

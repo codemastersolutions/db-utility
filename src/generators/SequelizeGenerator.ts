@@ -14,6 +14,13 @@ import {
 } from '../utils/ColumnTypeUtils';
 import { filterAutoIncrementColumns } from '../utils/DataUtils';
 import { classifyDatabaseDefault } from '../utils/DefaultValueUtils';
+import {
+  createIdentifierMap,
+  formatBracketedIdentifier,
+  formatObjectKey,
+  formatStringLiteral,
+  formatStringLiteralList,
+} from '../utils/IdentifierUtils';
 import { getGeneratableIndexes, getGeneratableIndexesDetailed } from '../utils/IndexUtils';
 import {
   formatMssqlQualifiedTableName,
@@ -41,9 +48,10 @@ export class SequelizeGenerator
     for (const table of schema.tables) {
       const className = this.formatModelName(getQualifiedTableName(table));
       const indexes = getGeneratableIndexes(table.indexes);
+      const attributeNames = createIdentifierMap(table.columns.map((c) => c.name));
       const schemaOption =
         table.schemaName && table.schemaName !== 'dbo'
-          ? `,\n      schema: '${table.schemaName}'`
+          ? `,\n      schema: ${formatStringLiteral(table.schemaName)}`
           : '';
       const content = `import { Model, DataTypes, Sequelize } from 'sequelize';
 
@@ -52,20 +60,22 @@ export class ${className} extends Model {}
 export function init(sequelize: Sequelize) {
   ${className}.init(
     {
-${table.columns.map((c) => this.generateColumnDefinition(c)).join(',\n')}
+${table.columns
+  .map((c) => this.generateColumnDefinition(c, attributeNames.get(c.name) ?? c.name))
+  .join(',\n')}
     },
     {
       sequelize,
-      tableName: '${table.name}',
+      tableName: ${formatStringLiteral(table.name)},
       timestamps: false${schemaOption},
       indexes: [
 ${indexes
   .filter((idx) => !idx.isPrimary)
   .map(
     (idx) =>
-      `        { name: '${idx.name}', fields: ['${idx.columns.join("','")}'], unique: ${
-        idx.isUnique
-      } }`,
+      `        { name: ${formatStringLiteral(idx.name)}, fields: ${formatStringLiteralList(
+        idx.columns,
+      )}, unique: ${idx.isUnique} }`,
   )
   .join(',\n')}
       ]
@@ -165,9 +175,9 @@ ${table.columns.map((c) => this.generateMigrationColumn(c, !hasAutoIncrement, fa
             .map(
               (idx) =>
                 `await queryInterface.addConstraint(${tableReference}, {
-      fields: ['${idx.columns.join("','")}'],
+      fields: ${formatStringLiteralList(idx.columns)},
       type: 'primary key',
-      name: '${idx.name}'
+      name: ${formatStringLiteral(idx.name)}
     });`,
             )
             .join('\n    ');
@@ -244,7 +254,7 @@ module.exports = {
         const statements = rows
           .map((row) => {
             const columns = Object.keys(row)
-              .map((c) => `[${c}]`)
+              .map((c) => formatBracketedIdentifier(c))
               .join(', ');
             const values = Object.values(row)
               .map((value) => this.formatMssqlSeedValue(value))
@@ -356,15 +366,15 @@ module.exports = {
         );
         return `try {
       await queryInterface.addConstraint(${tableReference}, {
-        fields: ['${fk.columns.join("','")}'],
+        fields: ${formatStringLiteralList(fk.columns)},
         type: 'foreign key',
-        name: '${fk.name}',
+        name: ${formatStringLiteral(fk.name)},
         references: {
           table: ${referencedTableReference},
           ${this.generateForeignKeyReference(fk.referencedColumns)}
         },
-        onDelete: '${fk.deleteRule?.toLowerCase() || 'no action'}',
-        onUpdate: '${fk.updateRule?.toLowerCase() || 'no action'}'
+        onDelete: ${formatStringLiteral(fk.deleteRule?.toLowerCase() || 'no action')},
+        onUpdate: ${formatStringLiteral(fk.updateRule?.toLowerCase() || 'no action')}
       });
     } catch (error) {
       const reason = getForeignKeyErrorMessage(error);
@@ -384,7 +394,7 @@ module.exports = {
     ${table.foreignKeys
       .map(
         (fk) => `try {
-      await queryInterface.removeConstraint(${tableReference}, '${fk.name}');
+      await queryInterface.removeConstraint(${tableReference}, ${formatStringLiteral(fk.name)});
     } catch (error) {
       const reason = getForeignKeyErrorMessage(error);
       failures.push('FK ${fk.name}: ' + reason);
@@ -411,10 +421,10 @@ module.exports = {
 
   private generateForeignKeyReference(referencedColumns: string[]): string {
     if (referencedColumns.length <= 1) {
-      return `field: '${referencedColumns[0]}'`;
+      return `field: ${formatStringLiteral(referencedColumns[0])}`;
     }
 
-    return `fields: ['${referencedColumns.join("','")}']`;
+    return `fields: ${formatStringLiteralList(referencedColumns)}`;
   }
 
   private generateIndexStatement(
@@ -427,18 +437,20 @@ module.exports = {
 
     if (filterDefinition && databaseType === 'mssql') {
       const qualifiedTableName = formatMssqlQualifiedTableName(table);
-      const columnsList = index.columns.map((c) => `[${c}]`).join(', ');
+      const columnsList = index.columns.map((c) => formatBracketedIdentifier(c)).join(', ');
       const uniqueKeyword = index.isUnique ? 'UNIQUE ' : '';
       const safeForTemplate = filterDefinition
         .replaceAll('\\', '\\\\')
         .replaceAll('`', '\\`')
         .replaceAll('${', '\\${');
-      return `await queryInterface.sequelize.query(\`CREATE ${uniqueKeyword}INDEX [${index.name}] ON ${qualifiedTableName} (${columnsList}) WHERE ${safeForTemplate}\`);`;
+      return `await queryInterface.sequelize.query(\`CREATE ${uniqueKeyword}INDEX ${formatBracketedIdentifier(
+        index.name,
+      )} ON ${qualifiedTableName} (${columnsList}) WHERE ${safeForTemplate}\`);`;
     }
 
-    return `await queryInterface.addIndex(${tableReference}, ['${index.columns.join(
-      "','",
-    )}'], { name: '${index.name}', unique: ${index.isUnique} });`;
+    return `await queryInterface.addIndex(${tableReference}, ${formatStringLiteralList(
+      index.columns,
+    )}, { name: ${formatStringLiteral(index.name)}, unique: ${index.isUnique} });`;
   }
 
   private generateMssqlExtendedProperties(table: TableMetadata): string {
@@ -480,7 +492,10 @@ module.exports = {
     const columnClause = columnName
       ? `, @level2type = N'COLUMN', @level2name = N'${columnName.replaceAll("'", "''")}'`
       : '';
-    const rawSql = `EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'${escaped}', @level0type = N'SCHEMA', @level0name = N'${schemaName}', @level1type = N'TABLE', @level1name = N'${tableName}'${columnClause};`;
+    const rawSql = `EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'${escaped}', @level0type = N'SCHEMA', @level0name = N'${schemaName.replaceAll(
+      "'",
+      "''",
+    )}', @level1type = N'TABLE', @level1name = N'${tableName.replaceAll("'", "''")}'${columnClause};`;
     // Escape characters that would break the surrounding template literal.
     const safeForTemplate = rawSql
       .replaceAll('\\', '\\\\')
@@ -579,7 +594,7 @@ module.exports = {
         const statements = rows
           .map((row) => {
             const columns = Object.keys(row)
-              .map((c) => `[${c}]`)
+              .map((c) => formatBracketedIdentifier(c))
               .join(', ');
             const values = Object.values(row)
               .map((value) => this.formatMssqlSeedValue(value))
@@ -684,10 +699,10 @@ module.exports = {
 
   private serializeTableReference(tableName: string, schemaName?: string): string {
     if (!schemaName) {
-      return `'${tableName}'`;
+      return formatStringLiteral(tableName);
     }
 
-    return `{ tableName: '${tableName}', schema: '${schemaName}' }`;
+    return `{ tableName: ${formatStringLiteral(tableName)}, schema: ${formatStringLiteral(schemaName)} }`;
   }
 
   private generateSeedRuntimeHelpers(): string {
@@ -824,10 +839,14 @@ function reviveSeedRows(rows) {
     return 'DataTypes.STRING';
   }
 
-  private generateColumnDefinition(col: ColumnMetadata): string {
+  private generateColumnDefinition(col: ColumnMetadata, attributeName?: string): string {
     const type = this.mapType(col);
+    const resolvedAttributeName = attributeName ?? col.name;
     const parts = [`      type: ${type}`];
 
+    if (resolvedAttributeName !== col.name) {
+      parts.push(`      field: ${formatStringLiteral(col.name)}`);
+    }
     if (col.isPrimaryKey) parts.push('      primaryKey: true');
     if (col.isAutoIncrement) parts.push('      autoIncrement: true');
     if (!col.isNullable) parts.push('      allowNull: false');
@@ -839,7 +858,7 @@ function reviveSeedRows(rows) {
       }
     }
 
-    return `      ${col.name}: {\n${parts.join(',\n')}\n      }`;
+    return `      ${formatObjectKey(resolvedAttributeName)}: {\n${parts.join(',\n')}\n      }`;
   }
 
   private generateMigrationColumn(
@@ -861,7 +880,7 @@ function reviveSeedRows(rows) {
       }
     }
 
-    return `      ${col.name}: {\n${parts.join(',\n')}\n      }`;
+    return `      ${formatObjectKey(col.name)}: {\n${parts.join(',\n')}\n      }`;
   }
 
   private getMigrationType(col: ColumnMetadata): string {

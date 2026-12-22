@@ -42,6 +42,11 @@ export interface MigrationConfig {
   testDatabase?: MigrationTestDatabaseConfig;
   test?: MigrationTestOptions;
   connectionName?: string;
+  /**
+   * When true, this migration item is ignored: no connection, no introspection,
+   * no files generated and no tests executed.
+   */
+  skip?: boolean;
 }
 
 export type AppMigrationsConfig = MigrationConfig | MigrationConfig[];
@@ -76,6 +81,7 @@ const defaultMigrationConfig: MigrationConfig = {
   disableForeignKeys: false,
   disableTableExistsCheck: false,
   exportOnlyInDataTables: false,
+  skip: false,
   test: {
     logging: true,
   },
@@ -96,8 +102,13 @@ const defaultConfig: AppConfig = {
 export const getMigrationConfigEntries = (migrations: AppMigrationsConfig): MigrationConfig[] =>
   Array.isArray(migrations) ? migrations : [migrations];
 
-export const getPrimaryMigrationConfig = (migrations: AppMigrationsConfig): MigrationConfig =>
-  Array.isArray(migrations) ? (migrations[0] ?? defaultMigrationConfig) : migrations;
+export const getPrimaryMigrationConfig = (migrations: AppMigrationsConfig): MigrationConfig => {
+  if (!Array.isArray(migrations)) {
+    return migrations;
+  }
+
+  return migrations.find((entry) => !entry.skip) ?? migrations[0] ?? defaultMigrationConfig;
+};
 
 export class AppConfigLoader {
   static load(configPath?: string): AppConfig {
@@ -345,6 +356,7 @@ export class AppConfigLoader {
     const testDatabase = this.normalizeMigrationTestDatabase(fileMigration?.testDatabase);
     const testLogging = fileMigration?.test?.logging ?? envMigration?.test?.logging;
     const connectionName = fileMigration?.connectionName;
+    const skip = fileMigration?.skip;
 
     return {
       fileNamePattern:
@@ -359,6 +371,7 @@ export class AppConfigLoader {
       ...(testDatabase === undefined ? {} : { testDatabase }),
       ...(testLogging === undefined ? {} : { test: { logging: testLogging } }),
       ...(connectionName ? { connectionName } : {}),
+      ...(skip === undefined ? {} : { skip }),
     };
   }
 
@@ -384,6 +397,7 @@ export class AppConfigLoader {
     const testDatabase = this.normalizeMigrationTestDatabase(raw?.testDatabase);
     const testLogging = raw?.test?.logging ?? defaultMigrationConfig.test?.logging;
     const connectionName = raw?.connectionName;
+    const skip = raw?.skip ?? defaultMigrationConfig.skip;
 
     return {
       fileNamePattern:
@@ -394,6 +408,7 @@ export class AppConfigLoader {
       disableForeignKeys,
       disableTableExistsCheck,
       exportOnlyInDataTables,
+      skip,
       ...(testDatabase === undefined ? {} : { testDatabase }),
       ...(testLogging === undefined ? {} : { test: { logging: testLogging } }),
       ...(outputDir ? { outputDir } : {}),

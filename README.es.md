@@ -121,6 +121,7 @@ Los campos `introspection.outputDir` y `migrations.outputDir` aceptan rutas rela
     "disableForeignKeys": false,
     "disableTableExistsCheck": false,
     "exportOnlyInDataTables": false,
+    "skip": false,
     "testDatabase": "2019"
   },
   "connection": {
@@ -143,7 +144,8 @@ Los campos `introspection.outputDir` y `migrations.outputDir` aceptan rutas rela
       "password": "password",
       "database": "desarrollo_db",
       "connectTimeoutMs": 15000,
-      "encrypted": false
+      "encrypted": false,
+      "skip": false
     },
     "produccion": {
       "type": "postgres",
@@ -208,6 +210,8 @@ La propiedad `migrations` acepta tanto un único objeto como un array de objetos
 
 También puede definir `connectionName` en cada elemento de migración para usar una conexión específica del objeto `connections`. Si `connectionName` no se informa, la migración usa la conexión predeterminada definida en `connection`. Si el nombre informado no existe en `connections`, ese elemento de migración se omite y se muestra una advertencia al usuario.
 
+Defina `skip` como `true` en un elemento de migración para omitirlo por completo. El elemento omitido no abre conexión, no realiza la introspección de la base de datos, no genera archivos y no ejecuta pruebas. Durante la ejecución se muestra un mensaje con la posición del elemento omitido. Es útil para desactivar temporalmente un tenant o una conexión sin quitarla del archivo de configuración.
+
 ```json
 {
   "target": "sequelize",
@@ -259,6 +263,27 @@ También puede definir `connectionName` en cada elemento de migración para usar
       "database": "tenant_b_db"
     }
   }
+}
+```
+
+### Omitiendo Elementos de Migración
+
+`skip` se lee únicamente del archivo de configuración (no existe una variable de entorno equivalente) y el valor predeterminado es `false`.
+
+```json
+{
+  "target": "sequelize",
+  "migrations": [
+    {
+      "outputDir": "exports/migrations/tenant-a",
+      "connectionName": "tenantA"
+    },
+    {
+      "outputDir": "exports/migrations/tenant-b",
+      "connectionName": "tenantB",
+      "skip": true
+    }
+  ]
 }
 ```
 
@@ -449,6 +474,34 @@ Ejemplo:
 
 ```bash
 dbutility connect --conn desarrollo
+```
+
+### Omitiendo Conexiones
+
+Defina `skip` como `true` en una conexión con nombre dentro de `connections` para omitirla. Una conexión omitida no se puede usar: solicitarla explícitamente con `--conn <nombre>` falla con un error, y cualquier elemento de migración que la referencie mediante `connectionName` se omite con un mensaje. El valor predeterminado es `false`.
+
+```json
+{
+  "connections": {
+    "tenantA": {
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "username": "tenant_a_user",
+      "password": "secret",
+      "database": "tenant_a_db"
+    },
+    "tenantB": {
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "username": "tenant_b_user",
+      "password": "secret",
+      "database": "tenant_b_db",
+      "skip": true
+    }
+  }
+}
 ```
 
 ### Prioridad de Configuración

@@ -20,6 +20,7 @@ export interface CliMessages {
   optionConnectionName: string;
   loadingConfig: string;
   connecting: (dbType: string) => string;
+  connectingMigrationItem: (dbType: string, itemLabel: string, connectionName?: string) => string;
   connectSuccess: string;
   connectionClosed: string;
   connectError: string;
@@ -56,6 +57,10 @@ export interface CliMessages {
   configDbConnectTimeoutInvalid: (value: string) => string;
   connectionConfigNotFound: (name: string) => string;
   migrationSkippedConnectionNotFound: (name: string, index: number) => string;
+  migrationSkippedConnectionDisabled: (name: string, index: number) => string;
+  migrationSkippedByConfig: (index: number, total: number, connectionName?: string) => string;
+  migrationItemFailed: (itemLabel: string, connectionName?: string) => string;
+  connectionSkipped: (name: string) => string;
   connectionFailed: string;
 }
 
@@ -85,6 +90,10 @@ const ptBrMessages: Messages = {
     optionConnectionName: 'Nome da conexão no arquivo de configuração',
     loadingConfig: 'Carregando configuração...',
     connecting: (dbType: string) => `Tentando conectar ao banco de dados ${dbType}...`,
+    connectingMigrationItem: (dbType: string, itemLabel: string, connectionName?: string) =>
+      `Tentando conectar ao banco de dados ${dbType} (${itemLabel}${
+        connectionName ? `, conexão "${connectionName}"` : ''
+      })...`,
     connectSuccess: '✅ Conexão estabelecida com sucesso!',
     connectionClosed: 'Conexão encerrada.',
     connectError: '❌ Erro ao conectar:',
@@ -135,8 +144,18 @@ const ptBrMessages: Messages = {
       `Timeout de conexão inválido: ${value}. Use um inteiro em ms entre 1 e 600000.`,
     connectionConfigNotFound: (name: string) =>
       `Conexão "${name}" não encontrada no arquivo de configuração.`,
+    connectionSkipped: (name: string) =>
+      `A conexão "${name}" está ignorada ("skip": true) no arquivo de configuração.`,
     migrationSkippedConnectionNotFound: (name: string, index: number) =>
       `Item de migration ${index} ignorado: a conexão "${name}" não foi encontrada em "connections".`,
+    migrationSkippedConnectionDisabled: (name: string, index: number) =>
+      `Item de migration ${index} ignorado: a conexão "${name}" está ignorada ("skip": true) em "connections".`,
+    migrationSkippedByConfig: (index: number, total: number, connectionName?: string) =>
+      `Item de migration ${index}/${total} ignorado${
+        connectionName ? ` (conexão "${connectionName}")` : ''
+      }: "migrations.skip" está habilitado na configuração.`,
+    migrationItemFailed: (itemLabel: string, connectionName?: string) =>
+      `Falha no ${itemLabel}${connectionName ? ` (conexão "${connectionName}")` : ''}.`,
     connectionFailed: 'Conexão não estabelecida',
   },
 };
@@ -163,6 +182,10 @@ const enMessages: Messages = {
     optionConnectionName: 'Connection name in configuration file',
     loadingConfig: 'Loading configuration...',
     connecting: (dbType: string) => `Trying to connect to ${dbType} database...`,
+    connectingMigrationItem: (dbType: string, itemLabel: string, connectionName?: string) =>
+      `Trying to connect to ${dbType} database (${itemLabel}${
+        connectionName ? `, connection "${connectionName}"` : ''
+      })...`,
     connectSuccess: '✅ Connection established successfully!',
     connectionClosed: 'Connection closed.',
     connectError: '❌ Error while connecting:',
@@ -207,8 +230,18 @@ const enMessages: Messages = {
       `Invalid connection timeout: ${value}. Use an integer in ms between 1 and 600000.`,
     connectionConfigNotFound: (name: string) =>
       `Connection "${name}" not found in configuration file.`,
+    connectionSkipped: (name: string) =>
+      `Connection "${name}" is skipped ("skip": true) in the configuration file.`,
     migrationSkippedConnectionNotFound: (name: string, index: number) =>
       `Migration item ${index} was skipped because connection "${name}" was not found in "connections".`,
+    migrationSkippedConnectionDisabled: (name: string, index: number) =>
+      `Migration item ${index} was skipped because connection "${name}" is skipped ("skip": true) in "connections".`,
+    migrationSkippedByConfig: (index: number, total: number, connectionName?: string) =>
+      `Migration item ${index}/${total} was skipped${
+        connectionName ? ` (connection "${connectionName}")` : ''
+      } because "migrations.skip" is enabled in the configuration.`,
+    migrationItemFailed: (itemLabel: string, connectionName?: string) =>
+      `Failed on ${itemLabel}${connectionName ? ` (connection "${connectionName}")` : ''}.`,
     connectionFailed: 'Connection not established',
   },
 };
@@ -235,6 +268,10 @@ const esMessages: Messages = {
     optionConnectionName: 'Nombre de la conexión en el archivo de configuración',
     loadingConfig: 'Cargando configuración...',
     connecting: (dbType: string) => `Intentando conectar a la base de datos ${dbType}...`,
+    connectingMigrationItem: (dbType: string, itemLabel: string, connectionName?: string) =>
+      `Intentando conectar a la base de datos ${dbType} (${itemLabel}${
+        connectionName ? `, conexión "${connectionName}"` : ''
+      })...`,
     connectSuccess: '✅ Conexión establecida con éxito.',
     connectionClosed: 'Conexión cerrada.',
     connectError: '❌ Error al conectar:',
@@ -286,8 +323,18 @@ const esMessages: Messages = {
       `Timeout de conexión inválido: ${value}. Use un entero en ms entre 1 y 600000.`,
     connectionConfigNotFound: (name: string) =>
       `Conexión "${name}" no encontrada en el archivo de configuración.`,
+    connectionSkipped: (name: string) =>
+      `La conexión "${name}" está omitida ("skip": true) en el archivo de configuración.`,
     migrationSkippedConnectionNotFound: (name: string, index: number) =>
       `El elemento de migración ${index} fue omitido porque la conexión "${name}" no se encontró en "connections".`,
+    migrationSkippedConnectionDisabled: (name: string, index: number) =>
+      `El elemento de migración ${index} fue omitido porque la conexión "${name}" está omitida ("skip": true) en "connections".`,
+    migrationSkippedByConfig: (index: number, total: number, connectionName?: string) =>
+      `El elemento de migración ${index}/${total} fue omitido${
+        connectionName ? ` (conexión "${connectionName}")` : ''
+      } porque "migrations.skip" está habilitado en la configuración.`,
+    migrationItemFailed: (itemLabel: string, connectionName?: string) =>
+      `Fallo en ${itemLabel}${connectionName ? ` (conexión "${connectionName}")` : ''}.`,
     connectionFailed: 'Conexión no establecida',
   },
 };

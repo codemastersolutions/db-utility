@@ -121,6 +121,7 @@ Os campos `introspection.outputDir` e `migrations.outputDir` aceitam caminhos re
     "disableForeignKeys": false,
     "disableTableExistsCheck": false,
     "exportOnlyInDataTables": false,
+    "skip": false,
     "testDatabase": "2019"
   },
   "connection": {
@@ -143,7 +144,8 @@ Os campos `introspection.outputDir` e `migrations.outputDir` aceitam caminhos re
       "password": "password",
       "database": "dev_db",
       "connectTimeoutMs": 15000,
-      "encrypted": false
+      "encrypted": false,
+      "skip": false
     },
     "production": {
       "type": "postgres",
@@ -208,6 +210,8 @@ A propriedade `migrations` aceita tanto um único objeto quanto um array de obje
 
 Você também pode definir `connectionName` em cada item de migration para usar uma conexão específica do objeto `connections`. Se `connectionName` não for informado, a migration usa a conexão padrão definida em `connection`. Se o nome informado não existir em `connections`, o item é ignorado e uma mensagem é exibida ao usuário.
 
+Defina `skip` como `true` em um item de migration para ignorá-lo completamente. O item ignorado não abre conexão, não faz a introspecção do banco, não gera arquivos e não executa testes. Durante a execução é exibida uma mensagem com a posição do item ignorado. Útil para desativar temporariamente um tenant ou uma conexão sem removê-la do arquivo de configuração.
+
 ```json
 {
   "target": "sequelize",
@@ -259,6 +263,27 @@ Você também pode definir `connectionName` em cada item de migration para usar 
       "database": "tenant_b_db"
     }
   }
+}
+```
+
+### Ignorando Itens de Migration
+
+`skip` é lido apenas do arquivo de configuração (não existe variável de ambiente equivalente) e o valor padrão é `false`.
+
+```json
+{
+  "target": "sequelize",
+  "migrations": [
+    {
+      "outputDir": "exports/migrations/tenant-a",
+      "connectionName": "tenantA"
+    },
+    {
+      "outputDir": "exports/migrations/tenant-b",
+      "connectionName": "tenantB",
+      "skip": true
+    }
+  ]
 }
 ```
 
@@ -449,6 +474,34 @@ Exemplo:
 
 ```bash
 dbutility connect --conn desenvolvimento
+```
+
+### Ignorando Conexões
+
+Defina `skip` como `true` em uma conexão nomeada dentro de `connections` para ignorá-la. Uma conexão ignorada não pode ser utilizada: solicitá-la explicitamente com `--conn <nome>` falha com um erro, e qualquer item de migration que a referencie via `connectionName` é ignorado com uma mensagem. O valor padrão é `false`.
+
+```json
+{
+  "connections": {
+    "tenantA": {
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "username": "tenant_a_user",
+      "password": "secret",
+      "database": "tenant_a_db"
+    },
+    "tenantB": {
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "username": "tenant_b_user",
+      "password": "secret",
+      "database": "tenant_b_db",
+      "skip": true
+    }
+  }
+}
 ```
 
 ### Prioridade de Configuração

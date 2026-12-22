@@ -7,6 +7,7 @@ import {
   getPrimaryMigrationConfig,
 } from '../config/AppConfig';
 import { DatabaseSchema } from '../types/introspection';
+import { DbUtilityError } from '../errors/DbUtilityError';
 import { buildTableKey, getTableKey } from '../utils/TableNameUtils';
 import { analyzeSchemaLimits } from '../utils/IndexUtils';
 
@@ -168,6 +169,41 @@ export const resolveMigrationConnectionName = (
   cliConnectionName: string | undefined,
   migrationConfig: MigrationConfig,
 ): string | undefined => cliConnectionName ?? migrationConfig.connectionName;
+
+export const isMigrationSkipped = (migrationConfig: MigrationConfig): boolean =>
+  migrationConfig.skip === true;
+
+export type MigrationConnectionSkipReason = 'not-found' | 'skipped';
+
+/**
+ * Resolves whether a failed connection resolution should skip the whole migration
+ * item instead of aborting the command. Only items that reference their own
+ * connection by name (connectionName) are skipped; an explicit --conn on the CLI
+ * always aborts with the original error.
+ */
+export const resolveMigrationConnectionSkipReason = (
+  error: unknown,
+  cliConnectionName: string | undefined,
+  migrationConfig: MigrationConfig,
+): MigrationConnectionSkipReason | undefined => {
+  if (!(error instanceof DbUtilityError)) {
+    return undefined;
+  }
+
+  if (cliConnectionName !== undefined || migrationConfig.connectionName === undefined) {
+    return undefined;
+  }
+
+  if (error.code === 'CONNECTION_CONFIG_NOT_FOUND') {
+    return 'not-found';
+  }
+
+  if (error.code === 'CONNECTION_SKIPPED') {
+    return 'skipped';
+  }
+
+  return undefined;
+};
 
 export interface IntrospectionWarningMessages {
   schemaLimitSummary: string;
